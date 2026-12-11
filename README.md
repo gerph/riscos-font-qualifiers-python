@@ -33,6 +33,19 @@ offset = FontQualifiers.find_field(font_string, qualifier)
 
 Locates the offset in the string of the qualifier character. Does not parse the string; as it must return offsets within the original string.
 
+Font strings are RISC OS text, so they are handled as `bytes`; a `str` is accepted and encoded as Latin-1.
+The parsed fields (`fontid`, `encoding` and the names in `fontlocal` and `encodinglocal`) are `bytes`.
+
+The localised name qualifiers, `\f` and `\e`, are parsed into a tuple of `(territory, name)`.
+The PRM gives their form as `<territory> <name>`, but Classic FontManager does not check them, and
+keeps them as they were given. Any other form, such as `\f1Homerton regular` (without the space),
+is therefore accepted, and is held as `(None, <whole value>)`. The `font_string` property writes
+either form back as it was given.
+
+Errors are raised as `FontQualifiersBadStringError` or `FontQualifiersBadMatrixError`, both
+derived from `FontQualifiersError`. The `message` property holds the message as `bytes`, as it
+quotes the font string, so that it can be returned in a RISC OS error block unchanged.
+
 
 ## Tests
 
