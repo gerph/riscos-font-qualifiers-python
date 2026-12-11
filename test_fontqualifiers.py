@@ -1,4 +1,4 @@
-#!/usr/bin/env python
+#!/usr/bin/env python3
 """
 Test that the reading font qualifiers works the way we expect.
 
@@ -37,7 +37,7 @@ class Test10BasicStrings(FQTestCase):
 
     def test_02_bare(self):
         fq = fontqualifiers.FontQualifiers('Homerton.Medium')
-        self.assertEqual(fq.fontid, 'Homerton.Medium')
+        self.assertEqual(fq.fontid, b'Homerton.Medium')
 
     def test_03_spaces(self):
         with self.assertRaises(fontqualifiers.FontQualifiersBadStringError):
@@ -52,7 +52,7 @@ class Test20FontIdentifier(FQTestCase):
 
     def test_02_simple_identifier(self):
         fq = fontqualifiers.FontQualifiers(r'\FHomerton.Medium')
-        self.assertEqual(fq.fontid, 'Homerton.Medium')
+        self.assertEqual(fq.fontid, b'Homerton.Medium')
 
     def test_03_invalid_characters(self):
         with self.assertRaises(fontqualifiers.FontQualifiersBadStringError):
@@ -67,7 +67,7 @@ class Test30Encoding(FQTestCase):
 
     def test_02_simple_encoding(self):
         fq = fontqualifiers.FontQualifiers(r'\ELatin1')
-        self.assertEqual(fq.encoding, 'Latin1')
+        self.assertEqual(fq.encoding, b'Latin1')
 
     def test_03_invalid_characters(self):
         with self.assertRaises(fontqualifiers.FontQualifiersBadStringError):
@@ -75,13 +75,58 @@ class Test30Encoding(FQTestCase):
 
     def test_10_with_font(self):
         fq = fontqualifiers.FontQualifiers(r'\FHomerton.Medium\ELatin1')
-        self.assertEqual(fq.fontid, 'Homerton.Medium')
-        self.assertEqual(fq.encoding, 'Latin1')
+        self.assertEqual(fq.fontid, b'Homerton.Medium')
+        self.assertEqual(fq.encoding, b'Latin1')
 
     def test_11_with_font_without_F(self):
         fq = fontqualifiers.FontQualifiers(r'Homerton.Medium\ELatin1')
-        self.assertEqual(fq.fontid, 'Homerton.Medium')
-        self.assertEqual(fq.encoding, 'Latin1')
+        self.assertEqual(fq.fontid, b'Homerton.Medium')
+        self.assertEqual(fq.encoding, b'Latin1')
+
+
+class Test35LocalNames(FQTestCase):
+    """
+    Local name qualifiers (\\f and \\e).
+
+    Classic FontManager 3.59 accepts any value for these, and keeps it as given.
+    """
+
+    def test_01_font_prm_form(self):
+        fq = fontqualifiers.FontQualifiers(r'\FHomerton.Medium\f1 Homerton regular')
+        self.assertEqual(fq.fontid, b'Homerton.Medium')
+        self.assertEqual(fq.fontlocal, (1, b'Homerton regular'))
+
+    def test_02_font_no_space(self):
+        fq = fontqualifiers.FontQualifiers(r'\FHomerton.Medium\f1Homerton regular')
+        self.assertEqual(fq.fontid, b'Homerton.Medium')
+        self.assertEqual(fq.fontlocal, (None, b'1Homerton regular'))
+
+    def test_03_font_no_territory(self):
+        fq = fontqualifiers.FontQualifiers(r'\FHomerton.Medium\fXHomerton regular')
+        self.assertEqual(fq.fontlocal, (None, b'XHomerton regular'))
+
+    def test_04_font_leading_zero(self):
+        fq = fontqualifiers.FontQualifiers(r'\FHomerton.Medium\f01 Homerton')
+        self.assertEqual(fq.fontlocal, (None, b'01 Homerton'))
+
+    def test_05_font_no_space_no_name(self):
+        fq = fontqualifiers.FontQualifiers(r'\FHomerton.Medium\f44Homerton')
+        self.assertEqual(fq.fontlocal, (None, b'44Homerton'))
+
+    def test_10_encoding_prm_form(self):
+        fq = fontqualifiers.FontQualifiers(r'\FHomerton.Medium\ELatin1\e1 Latin 1')
+        self.assertEqual(fq.encoding, b'Latin1')
+        self.assertEqual(fq.encodinglocal, (1, b'Latin 1'))
+
+    def test_11_encoding_no_space(self):
+        fq = fontqualifiers.FontQualifiers(r'\FHomerton.Medium\e1Lat')
+        self.assertEqual(fq.encodinglocal, (None, b'1Lat'))
+
+    def test_20_all_fields(self):
+        fq = fontqualifiers.FontQualifiers(r'\FHomerton.Medium\f1Homerton regular\Elatin1')
+        self.assertEqual(fq.fontid, b'Homerton.Medium')
+        self.assertEqual(fq.fontlocal, (None, b'1Homerton regular'))
+        self.assertEqual(fq.encoding, b'latin1')
 
 
 class Test40Matrix(FQTestCase):
@@ -140,24 +185,24 @@ class Test50ApplyFields(FQTestCase):
         fq = fontqualifiers.FontQualifiers(r'\FHomerton.Medium\ELatin1\M0 0 0 0 0 0')
         fq.apply_fields(r'')
 
-        self.assertEqual(fq.fontid, 'Homerton.Medium')
-        self.assertEqual(fq.encoding, 'Latin1')
+        self.assertEqual(fq.fontid, b'Homerton.Medium')
+        self.assertEqual(fq.encoding, b'Latin1')
         self.assertEqual(fq.matrix, [0, 0, 0, 0, 0, 0])
 
     def test_02_apply_fontid(self):
         fq = fontqualifiers.FontQualifiers(r'\FHomerton.Medium\ELatin1\M0 0 0 0 0 0')
         fq.apply_fields(r'Selwyn')
 
-        self.assertEqual(fq.fontid, 'Selwyn')
-        self.assertEqual(fq.encoding, 'Latin1')
+        self.assertEqual(fq.fontid, b'Selwyn')
+        self.assertEqual(fq.encoding, b'Latin1')
         self.assertEqual(fq.matrix, [0, 0, 0, 0, 0, 0])
 
     def test_03_apply_qualified_fontid(self):
         fq = fontqualifiers.FontQualifiers(r'\FHomerton.Medium\ELatin1\M0 0 0 0 0 0')
         fq.apply_fields(r'\FSelwyn')
 
-        self.assertEqual(fq.fontid, 'Selwyn')
-        self.assertEqual(fq.encoding, 'Latin1')
+        self.assertEqual(fq.fontid, b'Selwyn')
+        self.assertEqual(fq.encoding, b'Latin1')
         self.assertEqual(fq.matrix, [0, 0, 0, 0, 0, 0])
 
     def test_10_remove_fontid(self):
@@ -165,7 +210,7 @@ class Test50ApplyFields(FQTestCase):
         fq.apply_fields(r'\F')
 
         self.assertEqual(fq.fontid, None)
-        self.assertEqual(fq.encoding, 'Latin1')
+        self.assertEqual(fq.encoding, b'Latin1')
         self.assertEqual(fq.matrix, [0, 0, 0, 0, 0, 0])
 
     def test_11_remove_fontid_encoding(self):
@@ -180,9 +225,29 @@ class Test50ApplyFields(FQTestCase):
         fq = fontqualifiers.FontQualifiers(r'', allow_empty=True)
         fq.apply_fields(r'\FHomerton.Medium\ELatin1\M0 0 0 0 0 0')
 
-        self.assertEqual(fq.fontid, 'Homerton.Medium')
-        self.assertEqual(fq.encoding, 'Latin1')
+        self.assertEqual(fq.fontid, b'Homerton.Medium')
+        self.assertEqual(fq.encoding, b'Latin1')
         self.assertEqual(fq.matrix, [0, 0, 0, 0, 0, 0])
+
+
+    def test_30_apply_to_local_no_space(self):
+        # Classic: '\FHomerton.Medium\f1Homerton regular' + '\ELatin1'
+        fq = fontqualifiers.FontQualifiers(r'\FHomerton.Medium\f1Homerton regular')
+        fq.apply_fields(r'\ELatin1')
+        self.assertEqual(fq.font_string, r'\FHomerton.Medium\f1Homerton regular\ELatin1')
+
+    def test_31_apply_local_names(self):
+        # Classic: '\FHomerton.Medium' + '\f44Homerton\e1Lat'
+        fq = fontqualifiers.FontQualifiers(r'\FHomerton.Medium')
+        fq.apply_fields(r'\f44Homerton\e1Lat')
+        self.assertEqual(fq.font_string, r'\FHomerton.Medium\f44Homerton\e1Lat')
+
+    def test_32_remove_local(self):
+        # Classic: '\FHomerton.Medium\f1Homerton regular\Elatin1' + '\f'
+        fq = fontqualifiers.FontQualifiers(r'\FHomerton.Medium\f1Homerton regular\Elatin1')
+        fq.apply_fields(r'\f')
+        self.assertEqual(fq.fontlocal, None)
+        self.assertEqual(fq.font_string, r'\FHomerton.Medium\Elatin1')
 
 
 class Test50EncodeString(FQTestCase):
@@ -210,6 +275,49 @@ class Test50EncodeString(FQTestCase):
     def test_11_font_encoding_matrix(self):
         fq = fontqualifiers.FontQualifiers(r'\FHomerton.Medium\ELatin1\M65536 0 0 -32768 1000 0')
         self.assertEqual(fq.font_string, r'\FHomerton.Medium\ELatin1\M65536 0 0 -32768 1000 0 ')
+
+    def test_20_font_local(self):
+        fq = fontqualifiers.FontQualifiers(r'\FHomerton.Medium\f1 Homerton regular')
+        self.assertEqual(fq.font_string, r'\FHomerton.Medium\f1 Homerton regular')
+
+    def test_21_font_local_kept_as_given(self):
+        fq = fontqualifiers.FontQualifiers(r'\FHomerton.Medium\fXHomerton regular')
+        self.assertEqual(fq.font_string, r'\FHomerton.Medium\fXHomerton regular')
+
+    def test_22_encoding_local(self):
+        fq = fontqualifiers.FontQualifiers(r'\FHomerton.Medium\ELatin1\e1 Latin 1')
+        self.assertEqual(fq.font_string, r'\FHomerton.Medium\ELatin1\e1 Latin 1')
+
+    def test_23_encoding_local_kept_as_given(self):
+        fq = fontqualifiers.FontQualifiers(r'\FHomerton.Medium\e01Lat')
+        self.assertEqual(fq.font_string, r'\FHomerton.Medium\e01Lat')
+
+
+class Test80ErrorMessages(FQTestCase):
+    """
+    Error messages are RISC OS text, so they are bytes and quote the string as given.
+    """
+
+    def test_01_bad_font_name(self):
+        with self.assertRaises(fontqualifiers.FontQualifiersBadStringError) as cm:
+            fontqualifiers.FontQualifiers(b'\\FHomerton Medium')
+        self.assertEqual(cm.exception.message, b"Invalid font name in 'Homerton Medium'")
+        self.assertEqual(str(cm.exception), "Invalid font name in 'Homerton Medium'")
+
+    def test_02_top_bit_set(self):
+        with self.assertRaises(fontqualifiers.FontQualifiersBadStringError) as cm:
+            fontqualifiers.FontQualifiers(b'\\FCaf\xe9 Bold')
+        self.assertEqual(cm.exception.message, b"Invalid font name in 'Caf\xe9 Bold'")
+
+    def test_03_bad_qualifier(self):
+        with self.assertRaises(fontqualifiers.FontQualifiersBadStringError) as cm:
+            fontqualifiers.FontQualifiers(r'\Xfoo')
+        self.assertEqual(cm.exception.message, b"Cannot parse qualifier 'X'")
+
+    def test_04_bad_matrix(self):
+        with self.assertRaises(fontqualifiers.FontQualifiersBadMatrixError) as cm:
+            fontqualifiers.FontQualifiers(r'\M1 2 3')
+        self.assertEqual(cm.exception.message, b"Cannot parse font matrix with 3 components in '1 2 3'")
 
 
 class Test90FindField(FQTestCase):

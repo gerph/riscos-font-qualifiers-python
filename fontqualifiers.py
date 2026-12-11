@@ -27,14 +27,20 @@ import re
 
 
 # Identifiers which can be used in the string
-acceptable_identifiers_re = re.compile(r'^[\x21-\x7e]+$')
+acceptable_identifiers_re = re.compile(rb'^[\x21-\x7e]+$')
 
 
 class FontQualifiersError(Exception):
     """
     Parent class for all font identifier errors.
+
+    The message is held as bytes in `message`, because it quotes the font string, which is
+    RISC OS text; the exception's own text is only for display on the host.
     """
-    pass
+
+    def __init__(self, message):
+        self.message = message
+        super(FontQualifiersError, self).__init__(message.decode('latin-1', errors='replace'))
 
 class FontQualifiersBadStringError(FontQualifiersError):
     pass
@@ -58,8 +64,10 @@ class FontQualifiers(object):
     Properties:
 
         fontid:         The actual font identifier
-        fontlocal:      Font with a specific local name, in the form of a tuple (territory, name)
-        encodinglocal:  Encoding with a specific local name, in the form of a tuple (territory, name)
+        fontlocal:      Font with a specific local name, in the form of a tuple (territory, name);
+                        territory is None if the value was not in the form '<territory> <name>',
+                        and name is then the whole value (see parse_local)
+        encodinglocal:  Encoding with a specific local name, in the same form as fontlocal
         encoding:       Encoding name.
         matrix:         Transformation matrix as a tuple of 6 values, as floating point numbers
                         converted from the standard 16.16 matrix values for the scaling factors,
@@ -109,14 +117,14 @@ class FontQualifiers(object):
         """
         fields = []
         if self.fontid is not None and self.fontid is not FontQualifierEmpty:
-            fields.append(('F', self.fontid))
+            fields.append(('F', self.fontid.decode('latin-1')))
         if self.fontlocal is not None and self.fontlocal is not FontQualifierEmpty:
-            fields.append(('f', '{} {}'.format(self.fontlocal[0], self.fontlocal[1])))
+            fields.append(('f', self.local_string(self.fontlocal)))
 
         if self.encoding is not None and self.encoding is not FontQualifierEmpty:
-            fields.append(('E', self.encoding))
+            fields.append(('E', self.encoding.decode('latin-1')))
         if self.encodinglocal is not None and self.encodinglocal is not FontQualifierEmpty:
-            fields.append(('e', '{} {}'.format(self.encodinglocal[0], self.encodinglocal[1])))
+            fields.append(('e', self.local_string(self.encodinglocal)))
 
         if self.matrix is not None and self.matrix is not FontQualifierEmpty:
             # We always include the trailing space when generating the string as this string
@@ -137,66 +145,91 @@ class FontQualifiers(object):
         parts = ['\\{}{}'.format(field[0], field[1]) for field in fields]
         return ''.join(parts)
 
-    def parse(self, font_string, need_trailing_space_on_matrix=False, allow_empty=False):
-        font_string = font_string or ''
+    @staticmethod
+    def parse_local(value):
+        """
+        Parse the value of a local name qualifier (\\f or \\e).
 
-        if font_string == '' and allow_empty:
+        The PRM gives the form as '<territory> <name>'. Classic FontManager does not check
+        the value at all, and keeps it as it was given, so a value in any other form is
+        accepted and kept whole.
+
+        @param value:   The value of the qualifier, as bytes
+
+        @return: Tuple of (territory, name); territory is an integer and name the bytes
+                 after the space for the PRM form, or territory is None and name is the
+                 whole value otherwise
+        """
+        if b' ' in value:
+            (territory, name) = value.split(b' ', 1)
+            # Only a number which reads back the same is parsed, so that the value is
+            # always written out as it was given (eg '01' would become '1').
+            if territory.isdigit() and b'%i' % (int(territory),) == territory:
+                return (int(territory), name)
+        return (None, value)
+
+    @staticmethod
+    def local_string(local):
+        """
+        Create the value of a local name qualifier from its parsed tuple.
+
+        @param local:   Tuple of (territory, name), as returned by parse_local
+
+        @return: The qualifier value, as a str
+        """
+        (territory, name) = local
+        if territory is None:
+            return name.decode('latin-1')
+        return '{} {}'.format(territory, name.decode('latin-1'))
+
+    def parse(self, font_string, need_trailing_space_on_matrix=False, allow_empty=False):
+        font_string = font_string or b''
+        if isinstance(font_string, str):
+            font_string = font_string.encode('latin-1')
+
+        if font_string == b'' and allow_empty:
             # This means that there are no fields to apply, so we can return with nothing set
             return
 
-        if font_string == '' or font_string[0] != '\\':
-            font_string = '\\F' + font_string
+        if font_string == b'' or font_string[0:1] != b'\\':
+            font_string = b'\\F' + font_string
 
-        parts = font_string.split('\\')
+        parts = font_string.split(b'\\')
         # The first part will be empty
 
         for part in parts[1:]:
-            qualifier = part[0]
+            qualifier = part[0:1]
             part = part[1:]
-            if qualifier == 'F':
-                if part == '' and allow_empty:
+            if qualifier == b'F':
+                if part == b'' and allow_empty:
                     self.fontid = FontQualifierEmpty
                 else:
                     self.fontid = part
                     if not acceptable_identifiers_re.search(part):
-                        raise FontQualifiersBadStringError("Invalid font name in '%s'" % (part,))
+                        raise FontQualifiersBadStringError(b"Invalid font name in '%s'" % (part,))
 
-            elif qualifier == 'f':
-                if part == '' and allow_empty:
+            elif qualifier == b'f':
+                if part == b'' and allow_empty:
                     self.fontlocal = FontQualifierEmpty
                 else:
-                    if ' ' not in part:
-                        raise FontQualifiersBadStringError("Cannot parse font name qualifier in '%s'" % (part,))
-                    (territory, name) = part.split(' ', 1)
-                    try:
-                        territory = int(territory)
-                    except ValueError:
-                        raise FontQualifiersBadStringError("Cannot parse font name qualifier with invalid territory in '%s'" % (part,))
-                    self.fontlocal = (territory, name)
+                    self.fontlocal = self.parse_local(part)
 
-            elif qualifier == 'E':
-                if part == '' and allow_empty:
+            elif qualifier == b'E':
+                if part == b'' and allow_empty:
                     self.encoding = FontQualifierEmpty
                 else:
                     self.encoding = part
                     if not acceptable_identifiers_re.search(part):
-                        raise FontQualifiersBadStringError("Invalid encoding name qualifier in '%s'" % (part,))
+                        raise FontQualifiersBadStringError(b"Invalid encoding name qualifier in '%s'" % (part,))
 
-            elif qualifier == 'e':
-                if part == '' and allow_empty:
+            elif qualifier == b'e':
+                if part == b'' and allow_empty:
                     self.encodinglocal = FontQualifierEmpty
                 else:
-                    if ' ' not in part:
-                        raise FontQualifiersBadStringError("Cannot parse font encoding qualifier in '%s'" % (part,))
-                    (territory, name) = part.split(' ', 1)
-                    try:
-                        territory = int(territory)
-                    except ValueError:
-                        raise FontQualifiersBadStringError("Cannot parse font encoding qualifier with invalid territory in '%s'" % (part,))
-                    self.encodinglocal = (territory, name)
+                    self.encodinglocal = self.parse_local(part)
 
-            elif qualifier == 'M':
-                if part == '' and allow_empty:
+            elif qualifier == b'M':
+                if part == b'' and allow_empty:
                     self.matrix = FontQualifierEmpty
                 else:
                     # This is a matrix request.
@@ -204,31 +237,31 @@ class FontQualifiers(object):
                     # The PRM states 'Each number - including the last one - must be followed by a space.'.
                     # This is NOT true; the final character of the qualifier need not be a space.
                     # So we allow this to be parsed as acceptable.
-                    part = part.lstrip(' ')
-                    matrix_parts = part.split(' ')
-                    if matrix_parts and matrix_parts[-1] == '':
+                    part = part.lstrip(b' ')
+                    matrix_parts = part.split(b' ')
+                    if matrix_parts and matrix_parts[-1] == b'':
                         # IF there's a trailing space, trim it.
                         matrix_parts.pop()
                     else:
                         if need_trailing_space_on_matrix:
-                            raise FontQualifiersBadMatrixError("Cannot parse font matrix without trailing space in '%s'" % (part))
+                            raise FontQualifiersBadMatrixError(b"Cannot parse font matrix without trailing space in '%s'" % (part,))
 
                     if len(matrix_parts) != 6:
-                        raise FontQualifiersBadMatrixError("Cannot parse font matrix with %i components in '%s'" % (len(matrix_parts), part))
+                        raise FontQualifiersBadMatrixError(b"Cannot parse font matrix with %i components in '%s'" % (len(matrix_parts), part))
                     try:
                         # FIXME: Check whether this should actually be a value from OS_ReadUnsigned? ie 16_10000 is valid?
                         values = [int(value) for value in matrix_parts]
                         if any((value >= (1<<31) for value in values)):
-                            raise FontQualifiersBadMatrixError("Cannot value too large in font matrix '%s'" % (part,))
+                            raise FontQualifiersBadMatrixError(b"Cannot value too large in font matrix '%s'" % (part,))
                         if any((value <= -(1<<31) for value in values)):
-                            raise FontQualifiersBadMatrixError("Cannot value too large in font matrix '%s'" % (part,))
+                            raise FontQualifiersBadMatrixError(b"Cannot value too large in font matrix '%s'" % (part,))
                         matrix = [value / 65536.0 if index < 4 else value / 1000.0 for index, value in enumerate(values)]
                     except ValueError:
-                        raise FontQualifiersBadMatrixError("Cannot parse font matrix values as integers in '%s'" % (part))
+                        raise FontQualifiersBadMatrixError(b"Cannot parse font matrix values as integers in '%s'" % (part,))
                     self.matrix = matrix
 
             else:
-                raise FontQualifiersBadStringError("Cannot parse qualifier '%s'" % (qualifier,))
+                raise FontQualifiersBadStringError(b"Cannot parse qualifier '%s'" % (qualifier,))
 
     def apply_fields(self, font_string, need_trailing_space_on_matrix=False):
         """
@@ -270,15 +303,20 @@ class FontQualifiers(object):
         if not font_string:
             return None
 
+        if isinstance(font_string, str):
+            font_string = font_string.encode('latin-1')
+        if isinstance(wanted, str):
+            wanted = wanted.encode('latin-1')
+
         offset = 0
-        if font_string[0] != '\\' and wanted == 'F':
+        if font_string[0:1] != b'\\' and wanted == b'F':
             return 0
 
-        parts = font_string.split('\\')
+        parts = font_string.split(b'\\')
         offset = len(parts[0])
         for part in parts[1:]:
             offset += 2
-            qualifier = part[0]
+            qualifier = part[0:1]
             if qualifier == wanted:
                 return offset
             offset += len(part) - 1
